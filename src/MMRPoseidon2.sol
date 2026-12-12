@@ -14,17 +14,18 @@ library MMRPoseidon2 {
         mapping(uint256 => bytes32) hashes; // nodeIndex => nodeHash
     }
 
-    // keccak256("ProofBridge.MMR.v1") mod p - domain/version tag bound into the root; must match the circuit + SDK.
+    // keccak256("ProofBridge.MMR.v1") mod r - domain/version tag bound into the root; must match the circuit + SDK.
+    // (The digest is below both BN254's and BLS12-381's scalar fields, so the value predates the field change.)
     bytes32 internal constant DOMAIN_TAG = 0x1007fd40caf0e39d3ffbecd91e2d9469b3f2294a6794c372eb5406a496b6e4ec;
 
-    // BN254 scalar field modulus; all hash inputs are reduced into it.
-    uint256 internal constant PRIME = 0x30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001;
+    // BLS12-381 scalar field order r; all hash inputs are reduced into it (Poseidon2 per CAP-75).
+    uint256 internal constant PRIME = 0x73eda753299d7d483339d80809a1d80553bda402fffe5bfeffffffff00000001;
 
     // ========= internal / EXTERNAL-FACING LOGIC =========
 
     /**
      * @notice Wire up the Poseidon2 hasher. Must be called once before any append/verify.
-     * @dev `hasher_` is a deployed Poseidon2Yul; hashing is done via staticcall for the gas win.
+     * @dev `hasher_` is a deployed Poseidon2Yul_BLS12_381; hashing is done via staticcall for the gas win.
      */
     function setHasher(Tree storage tree, address hasher_) internal {
         require(hasher_ != address(0), "MMR:ZeroHasher");
@@ -269,7 +270,7 @@ library MMRPoseidon2 {
     }
 
     function _fieldMod(bytes32 dataHash) internal pure returns (bytes32) {
-        // reduce into BN256 scalar field to align with Poseidon2 field
+        // reduce into the BLS12-381 scalar field to align with the Poseidon2 field
         return bytes32(uint256(dataHash) % PRIME);
     }
 

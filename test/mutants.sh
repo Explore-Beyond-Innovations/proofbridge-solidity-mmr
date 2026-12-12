@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# Mutates the BLS12-381 field modulus, the domain tag and the hasher one at a time; a survivor means no test covers it.
+set -uo pipefail
+cd "$(dirname "$0")/.."
+scratch="$(mktemp -d)"
+files=(src/MMRPoseidon2.sol src/Poseidon2YulBls12381.sol)
+for f in "${files[@]}"; do cp "$f" "$scratch/$(basename "$f").orig"; done
+restore() { for f in "${files[@]}"; do cp "$scratch/$(basename "$f").orig" "$f"; done; }
+trap 'restore; rm -rf "$scratch"' EXIT
+export FOUNDRY_OUT="$scratch/out" FOUNDRY_CACHE_PATH="$scratch/cache"
+
+mutants=(
+  "field modulus = BN254's|src/MMRPoseidon2.sol|PRIME = 0x73eda753299d7d483339d80809a1d80553bda402fffe5bfeffffffff00000001|PRIME = 0x30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001"
+  "domain tag off by one|src/MMRPoseidon2.sol|0x1007fd40caf0e39d3ffbecd91e2d9469b3f2294a6794c372eb5406a496b6e4ec|0x1007fd40caf0e39d3ffbecd91e2d9469b3f2294a6794c372eb5406a496b6e4ed"
+  "hasher internal-matrix diagonal changed|src/Poseidon2YulBls12381.sol|o0 := addmod(mulmod(a, 0x|o0 := addmod(mulmod(addmod(a, 1, p), 0x"
+  "hasher sponge IV dropped|src/Poseidon2YulBls12381.sol|s3 := shl(64, shr(5, sub(calldatasize(), 4)))|s3 := 0"
+)
+killed=0; survived=0
+for m in "${mutants[@]}"; do
+  IFS='|' read -r name f from to <<<"$m"
+  restore
+  python3 - "$f" "$from" "$to" <<'PY'
+import sys
+p, a, b = sys.argv[1:4]
+s = open(p).read()
+assert s.count(a) == 1, f"anchor not found once: {a}"
+open(p, "w").write(s.replace(a, b))
+PY
+  if forge test >"$scratch/log" 2>&1; then
+    echo "SURVIVED: $name"; survived=$((survived + 1))
+  else
+    echo "killed:   $name ($(grep -m1 -E '^\[FAIL' "$scratch/log" | cut -c1-90))"; killed=$((killed + 1))
+  fi
+done
+echo "killed=$killed survived=$survived"
