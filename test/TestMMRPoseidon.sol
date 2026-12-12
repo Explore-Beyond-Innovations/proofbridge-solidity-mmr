@@ -83,6 +83,42 @@ contract TestMMRPoseidon is Test {
         }
     }
 
+    // With the remembered peak fold, every root of a 1,100-leaf run equals the fold over every peak, and the gnark
+    // native MMR's roots at the 2^k - 1 / 2^k / 2^k + 1 boundaries.
+    function testFoldedRootEqualsUnfoldedEveryWidth() public {
+        IPoseidon2 yul = IPoseidon2(address(new Poseidon2Yul()));
+        mmr.setHasher(address(yul));
+        uint256[13] memory at = [uint256(127), 128, 129, 255, 256, 257, 511, 512, 513, 1023, 1024, 1025, 1100];
+        bytes32[13] memory want = [
+            bytes32(0x1af4b37f9812952dea0f27ba0c4a3b72c701f5a68066fc60a4075db0f5d7c92e),
+            0x2df502b96d94765fd52a62d0a5585f6ba60d3a33c6478777ebafc6655b46b020,
+            0x3aed89e16a95d9eb515779200095868f6fb72b9c83d41df5db034b71839b8219,
+            0x38f674fd826e432cfacd28e6b465a1f02760b62598a6f01fb9b75894db553928,
+            0x53325cef97bc70c4e059a3fe5aefc4cf8aa12fb6e675e9ccc4798725c8929ce1,
+            0x200488ddf7667396da0732011374fb12538cdeec63626a911b9377794918d0c3,
+            0x38f8c677c92cd70984bb8403334ac4c3c808f19493b95865ec2a492c65db0bc2,
+            0x138528b2147c49a9a57c932aadfb7228ce595074a1451b8efbc6d038555eca9a,
+            0x0fafac8b5b0eaeb6a5a2eb1260acf31c91508ab2a88ff630f783d28c7f3047b7,
+            0x273c3c6865dc3476ddfa53e4234fe015b2851a5d2d119301bb6512e3c28df0a8,
+            0x03fd5e804c2f992374034b586dcbef1fcb9f12f4b75926837955612f5df0453b,
+            0x689f034d9b5cba3aa5e51ffd833c2ba3ead1a30893659b04c6ebe0166ae0ffac,
+            0x0e4b29f615eb1ac0f0206766e095c5261dbbf556bb42bb480eec355a23bcdd73
+        ];
+        uint256 j;
+        for (uint256 k = 0; k < 1100; k++) {
+            uint256 oh = uint256(keccak256(bytes(string.concat("order-", vm.toString(k))))) % MMRPoseidon2.PRIME;
+            mmr.append(bytes32(yul.hash_2(oh, k % 6)));
+            uint256 w = k + 1;
+            bytes32 unfolded = MMRPoseidon2._peakBagging(address(yul), w, mmr.getPeaks());
+            assertEq(mmr.getRoot(), unfolded, string.concat("folded != unfolded at width ", vm.toString(w)));
+            if (j < 13 && w == at[j]) {
+                assertEq(mmr.getRoot(), want[j], string.concat("gnark root at width ", vm.toString(w)));
+                j++;
+            }
+        }
+        assertEq(j, 13, "every checkpoint seen");
+    }
+
     function testPoseidonMountainRange() public {
         // wire the Poseidon2 hasher (staticcall target) before any append
         Poseidon2Yul yul = new Poseidon2Yul();

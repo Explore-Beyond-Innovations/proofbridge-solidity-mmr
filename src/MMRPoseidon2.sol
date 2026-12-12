@@ -12,6 +12,8 @@ library MMRPoseidon2 {
         uint256 width; // number of leaves appended so far
         address hasher; // deployed Poseidon2Yul, set once via setHasher
         mapping(uint256 => bytes32) hashes; // nodeIndex => nodeHash
+        // bit b => fold of every peak from the tallest down to the one covering 2^b leaves
+        mapping(uint256 => bytes32) folds;
     }
 
     // keccak256("ProofBridge.MMR.v1") mod r - domain/version tag bound into the root; must match the circuit + SDK.
@@ -40,6 +42,7 @@ library MMRPoseidon2 {
      * Effects:
      *  - updates width, size, root
      *  - writes new leaf hash and any internal branch hashes
+     *  - remembers the peak fold, so the root costs one fold hash instead of one per peak
      */
     function append(Tree storage tree, bytes32 dataHash) internal returns (uint256 newLeafIndex) {
         // fit into Poseidon2 field
@@ -57,20 +60,21 @@ library MMRPoseidon2 {
         // store leaf in node map
         tree.hashes[newLeafIndex] = leafNode;
 
-        // figure out peak indexes (the tops of each "mountain")
-        uint256[] memory peakIndexes = _getPeakIndexes(tree.width);
-
         // update size to rightmost peak index
-        tree.size = _calcSize(tree.width);
+        uint256 width_ = tree.width;
+        uint256 size_ = _calcSize(width_);
+        tree.size = size_;
 
-        // walk each peak top → recursively fill internal hashes if missing
-        bytes32[] memory peaks = new bytes32[](peakIndexes.length);
-        for (uint256 i = 0; i < peakIndexes.length; i++) {
-            peaks[i] = _getOrCreateNode(tree, peakIndexes[i]);
-        }
+        // the lowest set bit k of width is the only new peak (index = size); every taller peak is unchanged
+        bytes32 newPeak = _getOrCreateNode(tree, size_);
+        uint256 k = _lowestBit(width_);
+        uint256 above = width_ >> (k + 1);
+        bytes32 acc =
+            above == 0 ? newPeak : hash_2(tree.hasher, uint256(tree.folds[k + 1 + _lowestBit(above)]), uint256(newPeak));
+        tree.folds[k] = acc;
 
-        // recompute MMR root as "peak bagging" of all current peaks
-        tree.root = _peakBagging(tree.hasher, tree.width, peaks);
+        // same root as _peakBagging over every peak: root = H_3(DOMAIN_TAG, size, acc)
+        tree.root = hash_3(tree.hasher, uint256(DOMAIN_TAG), size_, uint256(acc));
     }
 
     /**
@@ -339,6 +343,14 @@ library MMRPoseidon2 {
             height++;
         }
         return height - 1;
+    }
+
+    // index of the lowest set bit; x != 0
+    function _lowestBit(uint256 x) internal pure returns (uint256 b) {
+        while (x & 1 == 0) {
+            x >>= 1;
+            b++;
+        }
     }
 
     function _numOfPeaks(uint256 width_) internal pure returns (uint256 num) {
