@@ -23,6 +23,8 @@ library MMRPoseidon2 {
     // BLS12-381 scalar field order r; all hash inputs are reduced into it (Poseidon2 per CAP-75).
     uint256 internal constant PRIME = 0x73eda753299d7d483339d80809a1d80553bda402fffe5bfeffffffff00000001;
 
+    bytes32 internal constant HASHER_CHECK = 0x36f15456730b29e21716878440f9c9abaacd6e52930aac437d214b060b3956aa;
+
     // ========= internal / EXTERNAL-FACING LOGIC =========
 
     /**
@@ -31,6 +33,7 @@ library MMRPoseidon2 {
      */
     function setHasher(Tree storage tree, address hasher_) internal {
         require(hasher_ != address(0), "MMR:ZeroHasher");
+        require(hash_2(hasher_, 1, 2) == HASHER_CHECK, "MMR:WrongHasher");
         tree.hasher = hasher_;
     }
 
@@ -69,9 +72,12 @@ library MMRPoseidon2 {
         bytes32 newPeak = _getOrCreateNode(tree, size_);
         uint256 k = _lowestBit(width_);
         uint256 above = width_ >> (k + 1);
-        bytes32 acc = above == 0
-            ? newPeak
-            : hash_2(tree.hasher, uint256(tree.folds[k + 1 + _lowestBit(above)]), uint256(newPeak));
+        bytes32 acc = newPeak;
+        if (above != 0) {
+            bytes32 fold = tree.folds[k + 1 + _lowestBit(above)];
+            require(fold != bytes32(0), "MMR:MissingFold");
+            acc = hash_2(tree.hasher, uint256(fold), uint256(newPeak));
+        }
         tree.folds[k] = acc;
 
         // same root as _peakBagging over every peak: root = H_3(DOMAIN_TAG, size, acc)

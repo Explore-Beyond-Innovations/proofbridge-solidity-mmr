@@ -18,13 +18,14 @@ contract TreeHarness {
     }
 }
 
-/// Append gas at seeded tree sizes. Run with `forge test --match-contract AppendGas --isolate -vv` so cold storage
+/// Append gas at seeded tree sizes. Run with `MMR_GAS=1 forge test --match-contract AppendGas --isolate -vv` so cold storage
 /// is priced as on a real chain. The seed writes only what an append reads: width, size, the peaks and their folds.
 contract AppendGas is Test {
     TreeHarness h;
     address hasher;
 
     function setUp() public {
+        vm.skip(!vm.envOr("MMR_GAS", false), "gas benchmark; set MMR_GAS=1");
         hasher = address(new Poseidon2Yul());
     }
 
