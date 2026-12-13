@@ -39,7 +39,9 @@ contract TestMMRPoseidon is Test {
         assertEq(yul.hash_1(1), 0x58bf39f97f7aa85e1c843bfb9fd74a94352d19380215048ab3887dd9c5256e5f, "hash_1(1)");
         assertEq(yul.hash_2(1, 2), 0x36f15456730b29e21716878440f9c9abaacd6e52930aac437d214b060b3956aa, "hash_2(1,2)");
         assertEq(yul.hash_2(0, 0), 0x4ebd99daf983da9319d3a815267a39332081cf9ebe8577b038dade86f2839ebb, "hash_2(0,0)");
-        assertEq(yul.hash_3(1, 2, 3), 0x2d7646f06bef55390756551de81098ad1871b4a3362bc898c1e82bf3d3d7dbef, "hash_3(1,2,3)");
+        assertEq(
+            yul.hash_3(1, 2, 3), 0x2d7646f06bef55390756551de81098ad1871b4a3362bc898c1e82bf3d3d7dbef, "hash_3(1,2,3)"
+        );
         assertEq(
             yul.hash_3(r - 1, r - 2, r - 3),
             0x2579ce06dd489313006675463df47bb9e5cea988a453d85f336209cec9075287,

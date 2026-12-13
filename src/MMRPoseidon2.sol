@@ -69,8 +69,9 @@ library MMRPoseidon2 {
         bytes32 newPeak = _getOrCreateNode(tree, size_);
         uint256 k = _lowestBit(width_);
         uint256 above = width_ >> (k + 1);
-        bytes32 acc =
-            above == 0 ? newPeak : hash_2(tree.hasher, uint256(tree.folds[k + 1 + _lowestBit(above)]), uint256(newPeak));
+        bytes32 acc = above == 0
+            ? newPeak
+            : hash_2(tree.hasher, uint256(tree.folds[k + 1 + _lowestBit(above)]), uint256(newPeak));
         tree.folds[k] = acc;
 
         // same root as _peakBagging over every peak: root = H_3(DOMAIN_TAG, size, acc)

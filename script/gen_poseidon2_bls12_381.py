@@ -4,6 +4,7 @@
 Constants come from script/poseidon2_bls12_381_t4.json (CAP-75 / HorizenLabs). Run from the repo root:
     python3 script/gen_poseidon2_bls12_381.py
 """
+import subprocess
 import json
 import pathlib
 
@@ -101,4 +102,6 @@ contract Poseidon2Yul_BLS12_381 {
 }
 """)
 (root / "src/Poseidon2YulBls12381.sol").write_text("\n".join(L))
+# The CI runs `forge fmt --check`; format here so a regenerated file is the committed one.
+subprocess.run(["forge", "fmt", "src/Poseidon2YulBls12381.sol"], cwd=root, check=True)
 print("wrote src/Poseidon2YulBls12381.sol")
