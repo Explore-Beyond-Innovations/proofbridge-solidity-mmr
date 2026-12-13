@@ -12,22 +12,28 @@ library MMRPoseidon2 {
         uint256 width; // number of leaves appended so far
         address hasher; // deployed Poseidon2Yul, set once via setHasher
         mapping(uint256 => bytes32) hashes; // nodeIndex => nodeHash
+        // bit b => fold of every peak from the tallest down to the one covering 2^b leaves
+        mapping(uint256 => bytes32) folds;
     }
 
-    // keccak256("ProofBridge.MMR.v1") mod p - domain/version tag bound into the root; must match the circuit + SDK.
+    // keccak256("ProofBridge.MMR.v1") mod r - domain/version tag bound into the root; must match the circuit + SDK.
+    // (The digest is below both BN254's and BLS12-381's scalar fields, so the value predates the field change.)
     bytes32 internal constant DOMAIN_TAG = 0x1007fd40caf0e39d3ffbecd91e2d9469b3f2294a6794c372eb5406a496b6e4ec;
 
-    // BN254 scalar field modulus; all hash inputs are reduced into it.
-    uint256 internal constant PRIME = 0x30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001;
+    // BLS12-381 scalar field order r; all hash inputs are reduced into it (Poseidon2 per CAP-75).
+    uint256 internal constant PRIME = 0x73eda753299d7d483339d80809a1d80553bda402fffe5bfeffffffff00000001;
+
+    bytes32 internal constant HASHER_CHECK = 0x36f15456730b29e21716878440f9c9abaacd6e52930aac437d214b060b3956aa;
 
     // ========= internal / EXTERNAL-FACING LOGIC =========
 
     /**
      * @notice Wire up the Poseidon2 hasher. Must be called once before any append/verify.
-     * @dev `hasher_` is a deployed Poseidon2Yul; hashing is done via staticcall for the gas win.
+     * @dev `hasher_` is a deployed Poseidon2Yul_BLS12_381; hashing is done via staticcall for the gas win.
      */
     function setHasher(Tree storage tree, address hasher_) internal {
         require(hasher_ != address(0), "MMR:ZeroHasher");
+        require(hash_2(hasher_, 1, 2) == HASHER_CHECK, "MMR:WrongHasher");
         tree.hasher = hasher_;
     }
 
@@ -39,6 +45,7 @@ library MMRPoseidon2 {
      * Effects:
      *  - updates width, size, root
      *  - writes new leaf hash and any internal branch hashes
+     *  - remembers the peak fold, so the root costs one fold hash instead of one per peak
      */
     function append(Tree storage tree, bytes32 dataHash) internal returns (uint256 newLeafIndex) {
         // fit into Poseidon2 field
@@ -56,20 +63,25 @@ library MMRPoseidon2 {
         // store leaf in node map
         tree.hashes[newLeafIndex] = leafNode;
 
-        // figure out peak indexes (the tops of each "mountain")
-        uint256[] memory peakIndexes = _getPeakIndexes(tree.width);
-
         // update size to rightmost peak index
-        tree.size = _calcSize(tree.width);
+        uint256 width_ = tree.width;
+        uint256 size_ = _calcSize(width_);
+        tree.size = size_;
 
-        // walk each peak top → recursively fill internal hashes if missing
-        bytes32[] memory peaks = new bytes32[](peakIndexes.length);
-        for (uint256 i = 0; i < peakIndexes.length; i++) {
-            peaks[i] = _getOrCreateNode(tree, peakIndexes[i]);
+        // the lowest set bit k of width is the only new peak (index = size); every taller peak is unchanged
+        bytes32 newPeak = _getOrCreateNode(tree, size_);
+        uint256 k = _lowestBit(width_);
+        uint256 above = width_ >> (k + 1);
+        bytes32 acc = newPeak;
+        if (above != 0) {
+            bytes32 fold = tree.folds[k + 1 + _lowestBit(above)];
+            require(fold != bytes32(0), "MMR:MissingFold");
+            acc = hash_2(tree.hasher, uint256(fold), uint256(newPeak));
         }
+        tree.folds[k] = acc;
 
-        // recompute MMR root as "peak bagging" of all current peaks
-        tree.root = _peakBagging(tree.hasher, tree.width, peaks);
+        // same root as _peakBagging over every peak: root = H_3(DOMAIN_TAG, size, acc)
+        tree.root = hash_3(tree.hasher, uint256(DOMAIN_TAG), size_, uint256(acc));
     }
 
     /**
@@ -269,7 +281,7 @@ library MMRPoseidon2 {
     }
 
     function _fieldMod(bytes32 dataHash) internal pure returns (bytes32) {
-        // reduce into BN256 scalar field to align with Poseidon2 field
+        // reduce into the BLS12-381 scalar field to align with the Poseidon2 field
         return bytes32(uint256(dataHash) % PRIME);
     }
 
@@ -338,6 +350,14 @@ library MMRPoseidon2 {
             height++;
         }
         return height - 1;
+    }
+
+    // index of the lowest set bit; x != 0
+    function _lowestBit(uint256 x) internal pure returns (uint256 b) {
+        while (x & 1 == 0) {
+            x >>= 1;
+            b++;
+        }
     }
 
     function _numOfPeaks(uint256 width_) internal pure returns (uint256 num) {
